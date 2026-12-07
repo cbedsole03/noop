@@ -568,6 +568,10 @@ final class AICoachEngine: ObservableObject {
     /// neither wipe a message the user is still reading nor raise one they never asked for. Kotlin twin:
     /// the `silent` parameter on `CoachViewModel.refreshModels`.
     func refreshModels(silent: Bool = false) async {
+        guard LocalPrivacy.coachAllowed else {
+            if !silent { errorText = "Network AI Coach is disabled in Privacy settings." }
+            return
+        }
         guard let key = resolvedKey else {
             if !silent { errorText = AICoachError.noKey.errorDescription }
             return
@@ -751,6 +755,7 @@ final class AICoachEngine: ObservableObject {
     /// system prompt + context + running history, parse the reply, append it. Never throws/crashes;
     /// failures land in `errorText`.
     func send(_ userText: String) async {
+        guard LocalPrivacy.coachAllowed else { return }
         let trimmed = userText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { errorText = AICoachError.emptyQuestion.errorDescription; return }
         // The master switch, checked at the EGRESS rather than only on the routes in. Every way into Coach
@@ -857,6 +862,7 @@ final class AICoachEngine: ObservableObject {
     /// prescription + one recovery tip, without the user typing. Requires a key + data consent.
     /// K1: streams the brief the same way `send` does.
     func startBriefIfNeeded() async {
+        guard LocalPrivacy.coachAllowed else { return }
         guard isConfigured, dataConsent, messages.isEmpty, !sending else { return }
         guard let key = resolvedKey else { return }
         errorText = nil
@@ -938,6 +944,7 @@ final class AICoachEngine: ObservableObject {
     /// context has no UI to stream into). Returns nil when not configured/consented, on any network
     /// failure, or when the reply is empty — the caller treats nil as "brief unavailable"; never throws.
     func generateBrief() async -> String? {
+        guard LocalPrivacy.coachAllowed else { return nil }
         // Same master-switch gate as `send`, because this entry has NO UI at all: it is what the scheduler
         // calls, and a caller that skipped the scheduler's own gate would otherwise reach a provider with
         // the AI switched off.
@@ -1045,7 +1052,8 @@ final class AICoachEngine: ObservableObject {
     /// Dispatch to the user's chosen provider client.
     private func callProvider(key: String,
                               messages: [(role: ChatMessage.Role, content: String)]) async throws -> String {
-        try await provider.client.send(
+        guard LocalPrivacy.coachAllowed else { throw AICoachError.network("Disabled in Privacy settings") }
+        return try await provider.client.send(
             key: key,
             model: model,
             systemPrompt: systemPrompt,
@@ -1062,6 +1070,7 @@ final class AICoachEngine: ObservableObject {
                                 messages: [(role: ChatMessage.Role, content: String)],
                                 inlineImage: String? = nil,
                                 onDelta: (String) -> Void) async throws {
+        guard LocalPrivacy.coachAllowed else { throw AICoachError.network("Disabled in Privacy settings") }
         try await provider.client.streamWithImage(
             key: key,
             model: model,

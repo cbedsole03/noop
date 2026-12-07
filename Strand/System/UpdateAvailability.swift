@@ -138,7 +138,7 @@ enum UpdateWatch {
             }
             d.removeObject(forKey: Keys.lastPostedVersion)
         }
-        guard !inFlight else { return }
+        guard !LocalPrivacy.isLocalOnly(), !inFlight else { return }
         guard UpdateAvailability.shouldCheckNow(enabled: isEnabled,
                                                 lastCheckedAt: d.double(forKey: Keys.lastCheckedAt),
                                                 now: now.timeIntervalSince1970) else { return }

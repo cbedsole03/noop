@@ -37,6 +37,7 @@ final class OuraOAuthProvider: NSObject, AuthProvider, ASWebAuthenticationPresen
 
     @MainActor
     func authorize(presentationAnchor: ASPresentationAnchor) async throws {
+        guard LocalPrivacy.ouraAllowed else { throw OuraError.network("Disabled in Privacy settings") }
         self.anchor = presentationAnchor
         let state = UUID().uuidString
         let url = OuraOAuth.authorizeURL(credentials: credentials, state: state)
@@ -63,6 +64,7 @@ final class OuraOAuthProvider: NSObject, AuthProvider, ASWebAuthenticationPresen
 
     /// POST a token request and parse the response (shared by exchange + refresh).
     private func exchange(_ req: URLRequest) async throws -> OuraTokens {
+        guard LocalPrivacy.ouraAllowed else { throw OuraError.network("Disabled in Privacy settings") }
         let (data, resp): (Data, URLResponse)
         do { (data, resp) = try await session.data(for: req) }
         catch { throw OuraError.network(error.localizedDescription) }

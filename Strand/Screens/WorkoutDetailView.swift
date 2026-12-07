@@ -33,6 +33,8 @@ struct WorkoutDetailView: View {
     @EnvironmentObject private var repo: Repository
     @StateObject private var profile = ProfileStore()
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(LocalPrivacy.localOnlyKey) private var localOnly = true
+    @AppStorage(LocalPrivacy.mapsKey) private var onlineMapsEnabled = false
 
     @AppStorage(UnitPrefs.systemKey) private var unitSystemRaw = UnitSystem.metric.rawValue
     @AppStorage(UnitPrefs.distanceSystemKey) private var distanceSystemRaw = ""
@@ -289,11 +291,17 @@ struct WorkoutDetailView: View {
                               trailing: distanceLabel(row.distanceM))
                 NoopCard(padding: 0, tint: StrandPalette.effortColor) {
                     VStack(alignment: .leading, spacing: 0) {
-                        WorkoutRouteMap(points: route)
-                            .frame(height: 220)
-                            .clipShape(RoundedRectangle(cornerRadius: NoopMetrics.cardRadius,
-                                                        style: .continuous))
-                            .accessibilityLabel(routeAccessibilityLabel)
+                        if !localOnly && onlineMapsEnabled {
+                            WorkoutRouteMap(points: route)
+                                .frame(height: 220)
+                                .clipShape(RoundedRectangle(cornerRadius: NoopMetrics.cardRadius,
+                                                            style: .continuous))
+                                .accessibilityLabel(routeAccessibilityLabel)
+                        } else {
+                            Text("Online map disabled. Route statistics and local export remain available.")
+                                .font(StrandFont.caption)
+                                .padding(NoopMetrics.cardPadding)
+                        }
                         HStack(spacing: 0) {
                             routeStat(String(localized: "Distance"), distanceLabel(row.distanceM),
                                       tint: StrandPalette.metricCyan)

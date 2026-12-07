@@ -64,6 +64,9 @@ enum ShortcutHealthExport {
     @MainActor
     @discardableResult
     static func writeNow(repo: Repository) async -> Outcome {
+        guard LocalPrivacy.appleHealthAllowed else {
+            return .failure("Apple Health integration is disabled in Privacy settings.")
+        }
         guard let store = await repo.storeHandle() else {
             return .failure("Couldn't open the local store.")
         }

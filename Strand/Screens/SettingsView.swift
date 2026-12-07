@@ -243,8 +243,13 @@ struct SettingsView: View {
     /// #1659. Default comes from `UpdateAvailability.defaultEnabled` so the toggle and the launch check
     /// cannot disagree about what "unset" means.
     @AppStorage(UpdateWatch.Keys.enabled) private var autoCheckUpdates = UpdateAvailability.defaultEnabled
+    @AppStorage(LocalPrivacy.localOnlyKey) private var localOnly = true
+    @AppStorage(LocalPrivacy.coachKey) private var networkCoachEnabled = false
+    @AppStorage(LocalPrivacy.ouraKey) private var ouraCloudEnabled = false
+    @AppStorage(LocalPrivacy.mapsKey) private var onlineMapsEnabled = false
     #if os(iOS)
-    @AppStorage("privacy.appleHealthEnabled") private var appleHealthEnabled = false
+    @AppStorage(LocalPrivacy.appleHealthKey) private var appleHealthEnabled = false
+    @AppStorage(LocalPrivacy.watchKey) private var watchSharingEnabled = false
     #endif
     @Environment(\.openURL) private var openURL
 
@@ -273,16 +278,29 @@ struct SettingsView: View {
                 #endif
                 streakCard.staggeredAppear(index: 4)
                 featuresCard.staggeredAppear(index: 5)
-                #if os(iOS)
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Privacy and data ownership").font(StrandFont.headline)
-                    Toggle("Apple Health integration", isOn: $appleHealthEnabled)
+                    Toggle("Local-only mode", isOn: $localOnly)
                         .tint(StrandPalette.accent)
-                    Text("Off by default. Turn on to allow Apple Health synchronization, then authorize access in Apple Health. Turning off stops new syncs and background delivery; an operation already in progress may finish.")
+                    Text("Blocks new requests through the listed integrations. WHOOP Bluetooth, local analytics and manual file exports stay available. Previously shared data and requests already in progress are not recalled.")
                         .font(StrandFont.caption)
                         .foregroundStyle(StrandPalette.textSecondary)
+                    Group {
+                        #if os(iOS)
+                        Toggle("Apple Health integration", isOn: $appleHealthEnabled)
+                        Toggle("Apple Watch sharing", isOn: $watchSharingEnabled)
+                        #endif
+                        Toggle("Network AI Coach", isOn: $networkCoachEnabled)
+                        Toggle("Online route maps", isOn: $onlineMapsEnabled)
+                        #if OURA_CLOUD_IMPORT
+                        Toggle("Oura cloud import", isOn: $ouraCloudEnabled)
+                        #endif
+                    }
+                    .disabled(localOnly)
+                    .tint(StrandPalette.accent)
                 }
                 .padding()
+                #if os(iOS)
                 syncCard.staggeredAppear(index: 6)
                 #endif
 
@@ -2515,7 +2533,7 @@ struct SettingsView: View {
                             }
                         }
                         .buttonStyle(NoopButtonStyle(.secondary))
-                        .disabled(updateChecker.state == .checking)
+                        .disabled(localOnly || updateChecker.state == .checking)
 
                         if case .upToDate(let v) = updateChecker.state {
                             Text("You're on the latest (\(v)).")
@@ -2544,6 +2562,7 @@ struct SettingsView: View {
                         }
                     }
                     .tint(StrandPalette.accent)
+                    .disabled(localOnly)
 
                     // Update available: show what's new, with a download straight to the release.
                     if case .available(let v, let url, let notes) = updateChecker.state {

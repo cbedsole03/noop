@@ -51,6 +51,7 @@ final class WatchSessionBridge: NSObject, ObservableObject {
     /// Activate the session. Safe to call more than once (WCSession ignores a redundant activate). The
     /// app calls this once at startup, alongside the other session-scoped services.
     func activate() {
+        guard LocalPrivacy.watchAllowed else { return }
         guard let session else { return }
         session.delegate = self
         if session.activationState != .activated {
@@ -73,6 +74,7 @@ final class WatchSessionBridge: NSObject, ObservableObject {
     /// `async` because Rest (sleep_performance) lives in a computed metric series rather than a
     /// `DailyMetric` column, so it needs an `exploreSeries` read (mirrors `WidgetSnapshot.publish`).
     func sendLatest(from model: AppModel) async {
+        guard LocalPrivacy.watchAllowed else { return }
         let snap = await Self.buildSnapshot(from: model)
         // A contentless snapshot (a cold launch races the first repo refresh, so `days` is still empty)
         // must NOT push: it would stomp the watch's last REAL data with the empty state AND burn the
@@ -209,6 +211,7 @@ final class WatchSessionBridge: NSObject, ObservableObject {
     /// app group so a cold-launched watch reads it at once. A no-op (bar the app-group write) when the
     /// session is unsupported or not yet activated.
     func send(_ snap: WatchScoreSnapshot) {
+        guard LocalPrivacy.watchAllowed else { return }
         lastSent = snap
         // Always mirror into the shared group: the watch app + complication read this on launch even if
         // the live context has not been delivered yet.
@@ -248,6 +251,7 @@ extension WatchSessionBridge: WCSessionDelegate {
     // re-activate so the link stays live for the new pairing.
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
     nonisolated func sessionDidDeactivate(_ session: WCSession) {
+        guard LocalPrivacy.watchAllowed else { return }
         session.activate()
     }
 
@@ -263,7 +267,7 @@ extension WatchSessionBridge: WCSessionDelegate {
     nonisolated func session(_ session: WCSession,
                              didReceiveMessage message: [String: Any],
                              replyHandler: @escaping ([String: Any]) -> Void) {
-        guard message[Self.requestLatestKey] != nil else {
+        guard LocalPrivacy.watchAllowed, message[Self.requestLatestKey] != nil else {
             replyHandler([:])
             return
         }

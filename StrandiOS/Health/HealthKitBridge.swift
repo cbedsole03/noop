@@ -65,7 +65,7 @@ final class HealthKitBridge: ObservableObject {
     private let store = HKHealthStore()
 
     private var integrationEnabled: Bool {
-        UserDefaults.standard.bool(forKey: "privacy.appleHealthEnabled")
+        LocalPrivacy.appleHealthAllowed
     }
 
     /// Stop observer queries and revoke the background-delivery registration, not OS permissions.

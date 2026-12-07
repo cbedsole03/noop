@@ -37,7 +37,9 @@ struct StrandiOSApp: App {
     /// double-tap handler. See `LiftSessionController`.
     @StateObject private var liftSession: LiftSessionController
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage("privacy.appleHealthEnabled") private var appleHealthEnabled = false
+    @AppStorage(LocalPrivacy.appleHealthKey) private var appleHealthEnabled = false
+    @AppStorage(LocalPrivacy.localOnlyKey) private var localOnly = true
+    @AppStorage(LocalPrivacy.watchKey) private var watchSharingEnabled = false
     /// Appearance preference (System/Light/Dark). Default follows the OS; the Settings picker writes it.
     @AppStorage(AppearanceMode.storageKey) private var appearanceRaw = AppearanceMode.system.rawValue
     /// Chart data-colour style (Titanium / Classic throwback). Re-colours gauges + charts.
@@ -320,7 +322,7 @@ struct StrandiOSApp: App {
                 // HealthKit-free payload. Filter on the host so other future schemes don't trip the
                 // importer; macOS never registers the scheme so this stays iOS-only.
                 .onOpenURL { url in
-                    if url.host == "import-health" {
+                    if url.host == "import-health", LocalPrivacy.appleHealthAllowed {
                         model.handleHealthImportURL(url)
                     }
                 }
@@ -346,12 +348,18 @@ struct StrandiOSApp: App {
         // access (it only reads write/share status, never prompts) so background syncs resume; and
         // HealthKitBridge.sync guards on `auth == .authorized`, so the scenePhase trigger stays a
         // safe no-op until the user opts in.
-        .onChange(of: appleHealthEnabled, initial: true) { _, enabled in
+        .onChange(of: appleHealthEnabled && !localOnly, initial: true) { _, enabled in
             if enabled {
                 health.refreshAuthIfPreviouslyGranted()
                 HealthWritebackBackgroundScheduler.updateSchedule(isAuthorized: health.auth == .authorized)
             } else {
                 health.disableIntegration()
+            }
+        }
+        .onChange(of: watchSharingEnabled && !localOnly, initial: true) { _, enabled in
+            if enabled {
+                watch.activate()
+                Task { await watch.pushLatest(from: model) }
             }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
