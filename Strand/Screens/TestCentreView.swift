@@ -166,6 +166,22 @@ struct TestCentreView: View {
             VStack(alignment: .leading, spacing: NoopMetrics.sectionSpacing) {
                 domainModesCard.staggeredAppear(index: 0)
                 diagnosticToolsCard.staggeredAppear(index: 1)
+                if !is5MG && !ouraPaired {
+                    NoopCard {
+                        VStack(alignment: .leading, spacing: NoopMetrics.space3) {
+                            Text("WHOOP 4 Research Capture").font(StrandFont.headline)
+                            Text("Temporary passive packet recording and local USB export. No experimental strap commands.")
+                                .font(StrandFont.caption)
+                                .foregroundStyle(StrandPalette.textSecondary)
+                            NavigationLink {
+                                Whoop4ResearchView()
+                            } label: {
+                                Label("Open research capture", systemImage: "waveform.path.ecg")
+                            }
+                            .buttonStyle(NoopButtonStyle(.primary, fullWidth: true))
+                        }
+                    }
+                }
                 if is5MG { rawDataCollectorCard.staggeredAppear(index: 2) }
                 if is5MG { fiveMGProtocolDiagnosticsCard.staggeredAppear(index: 3) }
                 if ouraPaired { ouraCard.staggeredAppear(index: 2) }

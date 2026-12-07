@@ -7349,6 +7349,10 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
         }
         guard let data = characteristic.value else { return }
         let bytes = [UInt8](data)
+        if selectedModel.deviceFamily == .whoop4 {
+            Whoop4ResearchCapture.shared.record(kind: "notification", data: data,
+                                               characteristic: characteristic.uuid.uuidString)
+        }
         lastDataAt = Date()   // feed the liveness watchdog on every notification
         // #1809: count BEFORE the per-characteristic switch below, so the tally covers every inbound
         // frame including ones no branch consumes - the epitaph must answer "did anything arrive at all".
@@ -7430,6 +7434,9 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
             router.noteReassemblerDrops(reassembler.belowMinimumLengthDrops)
             router.noteReassemblerHeaderDrops(reassembler.headerChecksumDrops)
             for frame in completedFrames {
+                // Keep both live and historical complete frames, including unknown payload fields.
+                Whoop4ResearchCapture.shared.recordFrame(frame, characteristic: characteristic.uuid.uuidString,
+                                                        historical: backfilling && BLEManager.isOffloadFrame(frame, family: .whoop4))
                 if backfilling, BLEManager.isOffloadFrame(frame, family: .whoop4) {
                     // Historical replay is bulk sync traffic, not live UI traffic. Feed it only to
                     // the Backfiller; parsing every record through FrameRouter updates SwiftUI for
