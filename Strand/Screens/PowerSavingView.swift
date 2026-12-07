@@ -18,12 +18,44 @@ struct PowerSavingView: View {
     @AppStorage(PuffinExperiment.powerSavingBatteryPctKey) private var powerSavingPct = 20
     /// Stored INVERTED so the default (absent = false) reads as "HRV pause on". The toggle shows `!this`.
     @AppStorage(PuffinExperiment.pauseHrvDisabledKey) private var pauseHrvDisabled = false
-    @AppStorage(PuffinExperiment.lowRefreshKey) private var lowRefreshEnabled = false
+    @AppStorage(PuffinExperiment.syncMinutesKey) private var syncMinutes = PuffinExperiment.defaultSyncMinutes
+    @AppStorage(PuffinExperiment.syncOnOpenKey) private var syncOnOpen = true
+    @AppStorage(PuffinExperiment.keepRealtimeForDataKey) private var continuousHRV = false
+    @AppStorage(PuffinExperiment.continuousHrvOvernightOnlyKey) private var overnightOnly = true
 
     var body: some View {
         ScreenScaffold(title: "Power saving",
                        subtitle: "Ease the load on your strap when its battery is running low.") {
             VStack(alignment: .leading, spacing: NoopMetrics.sectionSpacing) {
+                NoopCard {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Synchronization").strandOverline()
+                        Picker("Background refresh", selection: $syncMinutes) {
+                            Text("Every 15 minutes").tag(15)
+                            Text("Every 30 minutes").tag(30)
+                            Text("Every hour").tag(60)
+                            Text("Every 3 hours").tag(180)
+                            Text("Once daily").tag(1440)
+                            Text("No scheduled sync").tag(0)
+                        }
+                        .onChangeCompat(of: syncMinutes) { _ in model.applyPowerSaving() }
+                        Toggle("Sync when opening NOOP", isOn: $syncOnOpen)
+                        Text("Scheduled and strap-event syncs respect the selected interval. Reconnect catch-up, manual sync and backlog continuation remain available. iOS background timing is best effort.")
+                            .font(StrandFont.caption)
+                            .foregroundStyle(StrandPalette.textTertiary)
+                        rowDivider
+                        Toggle("Continuous HRV capture", isOn: $continuousHRV)
+                            .onChangeCompat(of: continuousHRV) { value in model.ble.setKeepRealtimeForData(value) }
+                        if continuousHRV {
+                            Toggle("Overnight only", isOn: $overnightOnly)
+                                .onChangeCompat(of: overnightOnly) { _ in model.ble.setKeepRealtimeForData(continuousHRV) }
+                        }
+                        Text("Live screens still request live readings. Disabling continuous HRV can reduce beat-to-beat coverage.")
+                            .font(StrandFont.caption)
+                            .foregroundStyle(StrandPalette.textTertiary)
+                    }
+                    .tint(StrandPalette.accent)
+                }
                 NoopCard {
                     VStack(alignment: .leading, spacing: 16) {
                         Text("Power saving").strandOverline()
@@ -41,7 +73,7 @@ struct PowerSavingView: View {
                         .toggleStyle(.switch)
                         .tint(StrandPalette.accent)
                         .onChangeCompat(of: powerSavingEnabled) { _ in model.applyPowerSaving() }
-                        Text("Slows background strap-sync (every 45 min instead of 15) while your strap's battery is low. No data loss — the strap banks everything, so sync just batches into larger, less frequent pulls.")
+                        Text("Stretches scheduled syncing to at least 45 minutes while the strap battery is low. Longer selected intervals remain unchanged.")
                             .font(StrandFont.caption)
                             .foregroundStyle(StrandPalette.textTertiary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -82,20 +114,6 @@ struct PowerSavingView: View {
                                 .foregroundStyle(StrandPalette.textTertiary)
                                 .fixedSize(horizontal: false, vertical: true)
 
-                            rowDivider
-                            // Low refresh: a sub-option that applies at ANY charge, not just below the threshold.
-                            Toggle(isOn: $lowRefreshEnabled) {
-                                Text("Low refresh")
-                                    .font(StrandFont.subhead)
-                                    .foregroundStyle(StrandPalette.textPrimary)
-                            }
-                            .toggleStyle(.switch)
-                            .tint(StrandPalette.accent)
-                            .onChangeCompat(of: lowRefreshEnabled) { _ in model.applyPowerSaving() }
-                            Text("Sync in the background every hour instead of every 15 minutes, whatever the strap's charge — fewer reconnections is the biggest saving on a WHOOP 4.0. Nothing is lost: the strap banks everything and hands it over in larger batches. Pull to sync still runs straight away, and live heart rate is untouched.")
-                                .font(StrandFont.caption)
-                                .foregroundStyle(StrandPalette.textTertiary)
-                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }

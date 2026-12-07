@@ -615,7 +615,7 @@ public final class BLEManager: NSObject, ObservableObject {
     /// (SEND_HISTORICAL_DATA + watchdog), subject to the BackfillPolicy floor.
     private var backfillTimer: DispatchSourceTimer?
     /// User-elected hourly background-sync cadence (Settings → Power saving → "Low refresh"). Default off.
-    private var lowRefreshMode = false
+    private var scheduledSyncMinutes = PuffinExperiment.defaultSyncMinutes
     // The timer fires this often, but BackfillPolicy.periodicFloorSeconds is the real floor (a recent
     // event-triggered sync defers the next periodic tick). 900s = 15 min, matching WHOOP.
     static let backfillIntervalSeconds = 900
@@ -3339,7 +3339,15 @@ public final class BLEManager: NSObject, ObservableObject {
     /// NEXT re-arm exactly like the battery lever beside it, so a sync already in flight is never
     /// interrupted (the cadence is re-read at each re-arm). Twin of Android `setLowRefreshMode`.
     public func setLowRefreshMode(_ enabled: Bool) {
-        lowRefreshMode = enabled
+        setScheduledSyncMinutes(enabled ? 60 : 15)
+    }
+
+    public func setScheduledSyncMinutes(_ minutes: Int) {
+        guard PuffinExperiment.allowedSyncMinutes.contains(minutes),
+              scheduledSyncMinutes != minutes else { return }
+        scheduledSyncMinutes = minutes
+        // Re-arm immediately on a preference change without interrupting any current offload.
+        if state.connected && state.bonded { startBackfillTimer() }
     }
 
     /// #477 (Settings): pause the background continuous-HRV stream when the strap is low. Keyed on the
@@ -3370,9 +3378,10 @@ public final class BLEManager: NSObject, ObservableObject {
     /// tracker's quietThreshold is 2) and at a fixed 45-min floor that stacks with it. Twin of Android
     /// `nextBackfillDelayMs`. Resets with `whoop5EmptyOffload` on disconnect (a fresh connect re-probes).
     private func nextBackfillInterval() -> Int {
+        guard scheduledSyncMinutes > 0 else { return 0 }
         // Low refresh moves the BASE the other levers stretch from; each one composes with `max`, so the
         // cadence can only get quieter, never faster than the user asked for.
-        let base = BLEManager.baseBackfillInterval(lowRefresh: lowRefreshMode)
+        let base = scheduledSyncMinutes * 60
         // #battery: known-empty-history 5/MG → stretch to the 45-min floor before any battery lever.
         if selectedModel.deviceFamily == .whoop5 {
             let stretched = BLEManager.whoop5EmptyHistoryBackfillInterval(
@@ -4948,6 +4957,8 @@ public final class BLEManager: NSObject, ObservableObject {
 
     private func startBackfillTimer() {
         backfillTimer?.cancel()
+        backfillTimer = nil
+        guard scheduledSyncMinutes > 0 else { return }
         // #477: one-shot, re-armed by triggerPeriodicBackfill() with a fresh (battery-adaptive) interval
         // each tick — so the cadence can stretch/relax as power state changes (was a fixed repeating timer).
         let interval = nextBackfillInterval()
@@ -4967,6 +4978,10 @@ public final class BLEManager: NSObject, ObservableObject {
             connected: state.connected, bonded: state.bonded, backfilling: backfilling) else { return }
         let now = Date().timeIntervalSince1970
         let last = UserDefaults.standard.object(forKey: BLEManager.backfillLastAtKey) as? Double
+        guard BackfillPolicy.allowsConfiguredCadence(trigger: trigger, now: now,
+                                                    lastBackfillAt: last,
+                                                    intervalSeconds: nextBackfillInterval(),
+                                                    syncOnOpen: PuffinExperiment.syncOnOpen) else { return }
         // #160: a future-dated-clock strap's recurring automatic offloads (#928/#1012) are near-useless
         // AND each ~60s session blocks the WHOOP4 realtime-HR keep-alive re-arm (guard !backfilling), so
         // live HR lapses. Feed the already-tracked future-dated signal into BackfillPolicy, which SKIPS
@@ -4983,6 +4998,7 @@ public final class BLEManager: NSObject, ObservableObject {
         }
         if beginBackfill() {
             UserDefaults.standard.set(now, forKey: BLEManager.backfillLastAtKey)
+            if backfillTimer != nil { startBackfillTimer() }
         }
     }
 

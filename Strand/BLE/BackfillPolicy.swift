@@ -18,6 +18,20 @@ enum BackfillTrigger {
 /// Pure rate-limiter for historical-offload kicks. No BLE/store deps. Floors match WHOOP
 /// (observed: ~15-min periodic + expedited event syncs).
 enum BackfillPolicy {
+    /// Additional user-configured floor. Existing clock/empty-backoff policy still applies.
+    static func allowsConfiguredCadence(trigger: BackfillTrigger, now: TimeInterval,
+                                        lastBackfillAt: TimeInterval?, intervalSeconds: Int,
+                                        syncOnOpen: Bool) -> Bool {
+        switch trigger {
+        case .foreground: return syncOnOpen
+        case .manual, .autoContinue, .connect: return true
+        case .periodic, .strap:
+            guard intervalSeconds > 0 else { return false }
+            guard let lastBackfillAt else { return true }
+            return now - lastBackfillAt >= Double(intervalSeconds)
+        }
+    }
+
     static let periodicFloorSeconds: TimeInterval = 900   // 15 min
     static let eventFloorSeconds: TimeInterval = 90       // absorbs reconnect-flaps / event bursts
     static let emptyBackoffThreshold = 3                  // empties before the floor starts stretching

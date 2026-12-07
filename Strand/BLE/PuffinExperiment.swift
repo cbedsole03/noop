@@ -194,6 +194,20 @@ enum PuffinExperiment {
     static let lowRefreshKey = "noopLowRefresh"
     static var lowRefreshEnabled: Bool { UserDefaults.standard.bool(forKey: lowRefreshKey) }
 
+    /// User-selected periodic cadence, independent of battery-adaptive mode.
+    /// Zero disables scheduled and strap-event kicks, not reconnect catch-up.
+    static let syncMinutesKey = "noopSyncIntervalMinutes"
+    static let syncOnOpenKey = "noopSyncOnOpen"
+    static let defaultSyncMinutes = 60
+    static let allowedSyncMinutes = [0, 15, 30, 60, 180, 1440]
+    static var syncMinutes: Int {
+        let raw = UserDefaults.standard.object(forKey: syncMinutesKey) as? Int
+        return raw.flatMap { allowedSyncMinutes.contains($0) ? $0 : nil } ?? defaultSyncMinutes
+    }
+    static var syncOnOpen: Bool {
+        UserDefaults.standard.object(forKey: syncOnOpenKey) as? Bool ?? true
+    }
+
     /// Battery-% threshold for power saving (10–30). Default 20 (0 in the store means "unset" → 20).
     static let powerSavingBatteryPctKey = "noopPowerSavingBatteryPct"
     static var powerSavingBatteryPct: Int {
