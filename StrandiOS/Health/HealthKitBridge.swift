@@ -63,6 +63,23 @@ final class HealthKitBridge: ObservableObject {
     @Published private(set) var lastError: String?
 
     private let store = HKHealthStore()
+
+    private var integrationEnabled: Bool {
+        UserDefaults.standard.bool(forKey: "privacy.appleHealthEnabled")
+    }
+
+    /// Stop observer queries and revoke the background-delivery registration, not OS permissions.
+    /// Any operation already submitted to HealthKit may still finish.
+    func disableIntegration() {
+        for query in observerQueries.values { store.stop(query) }
+        observerQueries.removeAll()
+        writeBackPending = false
+        if auth != .unavailable && auth != .entitlementMissing { auth = .unknown }
+        if HKHealthStore.isHealthDataAvailable(), Self.hasHealthKitEntitlement {
+            store.disableAllBackgroundDelivery { _, _ in }
+        }
+        HealthWritebackBackgroundScheduler.cancel()
+    }
     private let repo: Repository
     /// Source id imported HealthKit data lands under (matches `AppModel.appleDeviceId`).
     private let appleDeviceId: String
@@ -195,6 +212,7 @@ final class HealthKitBridge: ObservableObject {
     /// unchanged sees no UI, and a returning user is asked about exactly the new ones. The signature is
     /// stored only on success, so a failed request is retried rather than silently swallowed.
     private func requestNewAuthorizationTypesIfNeeded() async {
+        guard integrationEnabled else { return }
         // FOREGROUND only. `sync` is also driven by background observer wakes, and asking there would
         // spend the one request we get where no sheet can be presented — if that call reported success
         // without showing anything, the signature would be stored and the user never asked at all.
@@ -215,6 +233,7 @@ final class HealthKitBridge: ObservableObject {
     /// Request read + write permission. HealthKit never reveals whether *read* was granted, so we
     /// treat a successful request as `.authorized` and let queries return empty if the user declined.
     func requestAuthorization() async {
+        guard integrationEnabled else { return }
         guard HKHealthStore.isHealthDataAvailable() else { auth = .unavailable; return }
         // A free-signed build (no `com.apple.developer.healthkit` entitlement) can NEVER reach Health:
         // `requestAuthorization` either throws "Missing application-identifier"/"missing entitlement"
@@ -233,6 +252,7 @@ final class HealthKitBridge: ObservableObject {
             // normal Settings guidance — never the file-import reroute. The provisioning-profile check is
             // the authoritative signal; the `.notDetermined` fallback only matters when that check can't
             // run, which on iOS means an App Store build that by definition has the entitlement.
+            guard integrationEnabled else { return }
             auth = .authorized
             // Record the current read and share sets — see `requestNewAuthorizationTypesIfNeeded`.
             persistAuthorizationTypeSignature()
@@ -256,6 +276,7 @@ final class HealthKitBridge: ObservableObject {
     /// authorized all of our write types, treat the bridge as `.authorized`. This only reads
     /// status, so no system permission sheet is shown.
     func refreshAuthIfPreviouslyGranted() {
+        guard integrationEnabled else { return }
         guard auth == .unknown, HKHealthStore.isHealthDataAvailable() else { return }
         // Share authorization is per type. Resume when at least one write type is granted so a person
         // who intentionally declined (for example) workouts still gets sleep/vitals exported after a
@@ -280,7 +301,10 @@ final class HealthKitBridge: ObservableObject {
             // presented. The status read above is unaffected, so a legacy grant still resumes.
             let newTypesPending = writeTypes.contains { store.authorizationStatus(for: $0) == .notDetermined }
             if newTypesPending, UIApplication.shared.applicationState == .active {
-                Task { try? await store.requestAuthorization(toShare: writeTypes, read: readTypes) }
+                Task {
+                    guard integrationEnabled else { return }
+                    try? await store.requestAuthorization(toShare: writeTypes, read: readTypes)
+                }
             }
         }
     }
@@ -307,6 +331,7 @@ final class HealthKitBridge: ObservableObject {
     /// HealthKit stops delivering to an observer that never acknowledges). Idempotent and guarded behind
     /// `auth == .authorized`; safe to call from several entry points.
     func enableLiveDelivery() {
+        guard integrationEnabled else { return }
         guard auth == .authorized, HKHealthStore.isHealthDataAvailable() else { return }
 
         var types: [HKSampleType] = []
@@ -369,6 +394,7 @@ final class HealthKitBridge: ObservableObject {
     /// via the existing `sync(days:)` path. Re-aggregating the window (rather than the deltas alone)
     /// keeps every per-day average correct and idempotent — `sync` upserts are keyed by day.
     private func syncFromObserver(type: HKSampleType) async {
+        guard integrationEnabled else { return }
         guard auth == .authorized else { return }
         // #1578: counted before any early return, so the ratio of wakes to syncs is honest. Coalescing
         // cuts the work per wake, not the wakes — this is what shows whether the wake itself is the cost.
@@ -477,6 +503,7 @@ final class HealthKitBridge: ObservableObject {
     /// upserts keyed by day).
     @discardableResult
     func sync(days: Int = 30) async -> Bool {
+        guard integrationEnabled else { return false }
         guard auth == .authorized else { return false }
         guard !syncing else {
             // A full sync includes write-back. If new strap data is landing concurrently, guarantee one
@@ -780,6 +807,7 @@ final class HealthKitBridge: ObservableObject {
     /// being dropped until the next app open.
     @discardableResult
     func writeBackAfterNewData() async -> Bool {
+        guard integrationEnabled else { return true }
         // A backfill routinely completes in a process that was never foregrounded (a background offload,
         // or a BLE relaunch) - the case this exists for. `auth` is still `.unknown` there, because the
         // only resume runs on scenePhase == .active, so without this the guard below would silently drop
@@ -833,6 +861,7 @@ final class HealthKitBridge: ObservableObject {
     ///
     /// Throws on save failure so the caller can decide whether to advance `lastSync`.
     private func writeBack(whoopStore: WhoopStore, days: Int = 14) async throws {
+        guard integrationEnabled else { return }
         guard auth == .authorized else { return }
         let now = Date()
         guard let fromDate = Calendar.current.date(byAdding: .day, value: -days, to: now) else { return }

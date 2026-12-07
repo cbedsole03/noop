@@ -243,6 +243,9 @@ struct SettingsView: View {
     /// #1659. Default comes from `UpdateAvailability.defaultEnabled` so the toggle and the launch check
     /// cannot disagree about what "unset" means.
     @AppStorage(UpdateWatch.Keys.enabled) private var autoCheckUpdates = UpdateAvailability.defaultEnabled
+    #if os(iOS)
+    @AppStorage("privacy.appleHealthEnabled") private var appleHealthEnabled = false
+    #endif
     @Environment(\.openURL) private var openURL
 
     /// Whether the "Advanced" disclosure (Recovery, Test Centre, experimental probes, Backup &
@@ -271,6 +274,15 @@ struct SettingsView: View {
                 streakCard.staggeredAppear(index: 4)
                 featuresCard.staggeredAppear(index: 5)
                 #if os(iOS)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Privacy and data ownership").font(StrandFont.headline)
+                    Toggle("Apple Health integration", isOn: $appleHealthEnabled)
+                        .tint(StrandPalette.accent)
+                    Text("Off by default. Turn on to allow Apple Health synchronization, then authorize access in Apple Health. Turning off stops new syncs and background delivery; an operation already in progress may finish.")
+                        .font(StrandFont.caption)
+                        .foregroundStyle(StrandPalette.textSecondary)
+                }
+                .padding()
                 syncCard.staggeredAppear(index: 6)
                 #endif
 
@@ -2519,9 +2531,8 @@ struct SettingsView: View {
 
                     // #1659: the automatic half. iOS cannot auto-update a sideloaded build at all — no API
                     // lets an app install or re-sign an .ipa — so noticing and saying so is the whole of
-                    // what is possible. ON by default, because a sideloaded app has no store to tell the
-                    // user anything and a setting nobody finds is the feature not existing; switching it
-                    // off here stops the request entirely. See UpdateAvailability.defaultEnabled.
+                    // what is possible. In this fork automatic checks are opt-in.
+                    // See UpdateAvailability.defaultEnabled.
                     Toggle(isOn: $autoCheckUpdates) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Check automatically")

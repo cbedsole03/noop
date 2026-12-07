@@ -29,7 +29,7 @@ single SQLite file on your own device.
 
 **Offline does not mean the app has no internet permission or never makes a request.**
 Strap collection and local analytics work without a network connection. The update check is
-**on by default**; optional features can send data to destinations you configure.
+**off by default in this fork**; optional features can send data to destinations you configure.
 [§1.1](#11-network-paths-canonical-inventory) is the canonical inventory of network paths,
 their defaults, triggers and payloads.
 
@@ -55,7 +55,7 @@ these are features, not a count of individual requests or destinations.
 | --- | --- | --- | --- |
 | AI Coach / macOS, iOS, Android (§1.1a) | Unconfigured initially; requests after provider setup for chat, model refresh or enabled briefs | Provider authentication when required; conversation text; health summaries only with data consent; optional chart attachment on Apple/Gemini | Chosen provider or Custom server |
 | Oura history import / opt-in macOS, iOS build (§1.1b) | Compiled out by default; user starts authorization/import | OAuth credentials, authorization/refresh tokens and history query parameters; no existing NOOP health data | `cloud.ouraring.com`, `api.ouraring.com` |
-| Update check / macOS, iOS, Android (§1.1c) | Automatic check **on by default**, at most daily after onboarding/Terms; manual check on tap | Public release `GET`; no health data or app-added user/account identifier | `api.github.com` |
+| Update check / macOS, iOS, Android (§1.1c) | Automatic check **off by default in this fork**, at most daily after opt-in and onboarding/Terms; manual check on tap | Public release `GET`; no health data or app-added user/account identifier | `api.github.com` |
 | Self-hosted push / Android (§1.1d) | Experimental, **off by default**; configured export after offload/launch or on tap; explicit connection test | Bearer authentication; capability `GET`; versioned health batches with local installation/device IDs on export | User-owned HTTP(S) endpoint |
 
 **Platform services are a separate boundary.** Apple's workout route view uses `MKMapView`
@@ -165,7 +165,7 @@ both read the **same** public endpoint: `https://api.github.com/repos/ryanbr/noo
   it was previously undocumented here, which is why this section is new rather than merely amended.
 - **"Check automatically"**, beside it. At most once a day, after onboarding and the
   Terms gate, NOOP reads that endpoint and — if a newer release exists — puts a row in the Updates
-  inbox. **On by default**, and switchable off, at which point it makes no request at all.
+  inbox. **Off by default in this fork**, and switchable on by the user.
 
 What is sent: an unauthenticated `GET` of a public URL, with normal HTTP headers but no app-added
 user/account identifier or biometric data. What comes back is a version number and the

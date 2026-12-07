@@ -10,6 +10,10 @@ final class UpdateAvailabilityTests: XCTestCase {
 
     private let day = UpdateAvailability.checkInterval
 
+    func testForkDefaultsToNoAutomaticNetworkRequests() {
+        XCTAssertFalse(UpdateAvailability.defaultEnabled)
+    }
+
     // MARK: - when it may look
 
     /// Off by default, and off means SILENT: no request, no line, no trace. That is what keeps the

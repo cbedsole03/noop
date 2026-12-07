@@ -36,6 +36,7 @@ enum HealthWritebackBackgroundScheduler {
     /// transitions is therefore idempotent and also repairs a request the system discarded.
     static func schedule(now: Date = Date()) {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskIdentifier)
+        guard UserDefaults.standard.bool(forKey: "privacy.appleHealthEnabled") else { return }
         let request = BGAppRefreshTaskRequest(identifier: taskIdentifier)
         request.earliestBeginDate = HealthWritebackSchedulePolicy.earliestBeginDate(after: now)
         try? BGTaskScheduler.shared.submit(request)

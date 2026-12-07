@@ -37,6 +37,7 @@ struct StrandiOSApp: App {
     /// double-tap handler. See `LiftSessionController`.
     @StateObject private var liftSession: LiftSessionController
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("privacy.appleHealthEnabled") private var appleHealthEnabled = false
     /// Appearance preference (System/Light/Dark). Default follows the OS; the Settings picker writes it.
     @AppStorage(AppearanceMode.storageKey) private var appearanceRaw = AppearanceMode.system.rawValue
     /// Chart data-colour style (Titanium / Classic throwback). Re-colours gauges + charts.
@@ -345,6 +346,14 @@ struct StrandiOSApp: App {
         // access (it only reads write/share status, never prompts) so background syncs resume; and
         // HealthKitBridge.sync guards on `auth == .authorized`, so the scenePhase trigger stays a
         // safe no-op until the user opts in.
+        .onChange(of: appleHealthEnabled, initial: true) { _, enabled in
+            if enabled {
+                health.refreshAuthIfPreviouslyGranted()
+                HealthWritebackBackgroundScheduler.updateSchedule(isAuthorized: health.auth == .authorized)
+            } else {
+                health.disableIntegration()
+            }
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
                 CoachBriefScheduler.activateIfEnabled { await model.coach.generateBrief() }

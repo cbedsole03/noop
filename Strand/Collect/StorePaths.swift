@@ -6,11 +6,15 @@ enum StorePaths {
         let appSupport = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                     appropriateFor: nil, create: true)
         let containerAppSupport = macOSProductionContainerAppSupport(defaultingTo: appSupport)
-        let base = containerAppSupport.appendingPathComponent("OpenWhoop", isDirectory: true)
+        var base = containerAppSupport.appendingPathComponent("OpenWhoop", isDirectory: true)
         try fm.createDirectory(at: base, withIntermediateDirectories: true)
         let dbURL = base.appendingPathComponent("whoop.sqlite")
 
         #if os(iOS)
+        // Biometric databases and adjacent raw data must not enter routine device backups.
+        var backupValues = URLResourceValues()
+        backupValues.isExcludedFromBackup = true
+        try base.setResourceValues(backupValues)
         // iOS files default to NSFileProtectionComplete, which makes the SQLite DB and its `-wal`/`-shm`
         // sidecars cryptographically UNREADABLE while the device is locked. We run background BLE
         // (UIBackgroundModes: bluetooth-central), so the strap reconnects and opens the store while the
