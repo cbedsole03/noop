@@ -93,7 +93,16 @@ final class AppModel: ObservableObject {
     /// since; on End the window is scored via `StrainScorer` and saved as a `WorkoutRow` (source
     /// "manual"), which then shows in the Workouts view. The day's strain already counts this HR (it's
     /// the same live stream the store persists), so this is a per-session annotation, not a double-count.
-    @Published var activeWorkout: ActiveWorkout?
+    @Published var activeWorkout: ActiveWorkout? {
+        didSet {
+            // Samples and pause/resume update the workout frequently. Only start/end edges own a lease.
+            if (oldValue != nil) != (activeWorkout != nil) {
+                var intent = live.monitoringIntent
+                intent.workout = activeWorkout != nil
+                setLiveMonitoringIntent(intent)
+            }
+        }
+    }
     /// The just-ended workout, for a brief inline confirmation on Live (cleared on the next start).
     @Published var lastWorkout: WorkoutRow?
 
@@ -1402,6 +1411,31 @@ final class AppModel: ObservableObject {
     /// no live HR, so every sample was dropped and the session was silently discarded). Ref-counted to
     /// match Android's `realtimeWanters` (AppViewModel.requestRealtimeHr/releaseRealtimeHr).
     private var realtimeWanters = 0
+
+    /// Toggle the Today card's independent manual request. A workout keeps its own request even if
+    /// the manual one is turned off, and manually enabled monitoring survives the end of a workout.
+    func toggleManualLiveHR() {
+        var intent = live.monitoringIntent
+        intent.manual.toggle()
+        setLiveMonitoringIntent(intent)
+    }
+
+    func setLiftLiveHR(active: Bool) {
+        var intent = live.monitoringIntent
+        intent.lift = active
+        setLiveMonitoringIntent(intent)
+    }
+
+    private func setLiveMonitoringIntent(_ intent: LiveHRMonitoringIntent) {
+        let previous = live.monitoringIntent
+        guard previous != intent else { return }
+        live.monitoringIntent = intent
+        live.append(log: Self.stamped("Live HR monitoring: manual=\(intent.manual) workout=\(intent.workout) lift=\(intent.lift)"))
+        // One long-lived lease for the union of manual, workout and gym requests. Existing deliberate
+        // Live/breathing/session screens and continuous HRV capture retain their own independent leases.
+        if !previous.active && intent.active { startRealtimeHR() }
+        if previous.active && !intent.active { stopRealtimeHR() }
+    }
 
     /// A surface that shows live HR appeared. Arms the realtime stream on the 0→1 edge , and ONLY on
     /// that edge blanks the stale smoothing window (#46) so a resume shows "," until a fresh sample

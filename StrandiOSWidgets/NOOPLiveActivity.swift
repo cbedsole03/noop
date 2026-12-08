@@ -10,7 +10,9 @@ struct NOOPLiveActivity: Widget {
     /// means the readings stopped — the strap off the wrist, or out of reach — even while NOOP itself is asleep and
     /// cannot say so: iOS redraws the banner at the stale date on its own.
     static func shownBpm(_ context: ActivityViewContext<NOOPActivityAttributes>) -> Int? {
-        context.isStale ? nil : context.state.bpm
+        guard !context.isStale, context.state.bonded, let bpm = context.state.bpm,
+              (30...220).contains(bpm) else { return nil }
+        return bpm
     }
 
     var body: some WidgetConfiguration {

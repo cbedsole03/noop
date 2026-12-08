@@ -3442,7 +3442,11 @@ public final class BLEManager: NSObject, ObservableObject {
         wantsRealtime = want   // keep-alive + post-bond arm-on-connect read this derived value
         guard want != realtimeArmed else { return }                      // no edge — nothing to send
         guard selectedModel.deviceFamily == .whoop4 || state.bonded else { return }   // can't reach the strap yet
+        // Do not record a successful edge before send() could reach the characteristic. Explicit
+        // monitoring may be requested before the strap reconnects or discovery finishes.
+        guard state.connected, let p = peripheral, p.state == .connected, cmdCharacteristic != nil else { return }
         realtimeArmed = want
+        if selectedModel.deviceFamily == .whoop5 { whoop5RealtimeArmed = want }
         send(.toggleRealtimeHR, payload: [want ? 0x01 : 0x00])
     }
 

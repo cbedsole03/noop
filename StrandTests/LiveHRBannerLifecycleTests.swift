@@ -5,21 +5,47 @@ import XCTest
 /// only while it is on screen, so every end NOOP made on its own left the Lock Screen without it until NOOP was opened.
 final class LiveHRBannerLifecycleTests: XCTestCase {
 
-    private func step(switchOn: Bool = true, standsAside: Bool = false, linkUp: Bool = true,
+    private func step(switchOn: Bool = true, standsAside: Bool = false, monitoringRequested: Bool = true,
                       showing: Bool = true, age: TimeInterval? = 60,
                       appActive: Bool = false) -> LiveHRBannerLifecycle.Step {
-        LiveHRBannerLifecycle.step(switchOn: switchOn, standsAside: standsAside, linkUp: linkUp,
+        LiveHRBannerLifecycle.step(switchOn: switchOn, monitoringRequested: monitoringRequested, standsAside: standsAside,
                                    showing: showing, age: age, appActive: appActive)
     }
 
     /// A dropped link of any length and a strap that is not measuring show the dash, on screen or not; the number comes
     /// back by itself. What the banner shows is not a reason to end it: the lifecycle does not read the heart rate.
     func testNothingButItsSwitchAndTheGymBannerEndsIt() {
-        for linkUp in [true, false] {
-            for appActive in [true, false] {
-                XCTAssertEqual(step(linkUp: linkUp, appActive: appActive), .push,
-                               "link up \(linkUp), on screen \(appActive)")
-            }
+        for appActive in [true, false] {
+            XCTAssertEqual(step(appActive: appActive), .push)
+        }
+    }
+
+    func testMonitoringIsOptInAndWorkoutAndManualRequestsAreIndependent() {
+        var intent = LiveHRMonitoringIntent()
+        XCTAssertFalse(intent.active)
+        XCTAssertEqual(step(monitoringRequested: intent.active, showing: false, appActive: true), .nothing)
+        intent.workout = true
+        XCTAssertTrue(intent.active)
+        XCTAssertEqual(step(monitoringRequested: intent.active, showing: false, appActive: true), .start)
+        intent.manual = true
+        intent.workout = false
+        XCTAssertTrue(intent.active)
+        intent.manual = false
+        XCTAssertFalse(intent.active)
+        XCTAssertEqual(step(monitoringRequested: intent.active), .end)
+        intent.lift = true
+        XCTAssertTrue(intent.workoutActive)
+        intent.manual = true
+        intent.lift = false
+        XCTAssertTrue(intent.active)
+    }
+
+    func testInvalidHeartRateDoesNotDisplay() {
+        for value: Int? in [nil, 0, -1, 29, 221] {
+            XCTAssertNil(LiveHRMonitoringIntent.validBPM(value))
+        }
+        for value in [30, 72, 220] {
+            XCTAssertEqual(LiveHRMonitoringIntent.validBPM(value), value)
         }
     }
 
@@ -35,12 +61,12 @@ final class LiveHRBannerLifecycleTests: XCTestCase {
     }
 
     /// iOS refuses a new banner to an app in the background: it is not asked for one there. On screen it starts with
-    /// the strap connected, before a heart rate arrives (the dash), so a strap put on later with NOOP in the background
+    /// an explicit monitoring request, before a heart rate arrives (the dash), so a strap put on later in the background
     /// finds a banner to fill.
-    func testANewBannerIsAskedForOnlyOnScreenWithTheStrapConnected() {
+    func testANewBannerIsAskedForOnlyOnScreenWithExplicitMonitoring() {
         XCTAssertEqual(step(showing: false, appActive: false), .nothing)
         XCTAssertEqual(step(showing: false, appActive: true), .start)
-        XCTAssertEqual(step(linkUp: false, showing: false, appActive: true), .nothing)
+        XCTAssertEqual(step(monitoringRequested: false, showing: false, appActive: true), .nothing)
     }
 
     /// iOS ends a banner about eight hours after it started. Opened after the first hour, NOOP starts a fresh one, so
@@ -50,7 +76,7 @@ final class LiveHRBannerLifecycleTests: XCTestCase {
         XCTAssertEqual(step(age: renewAfter - 1, appActive: true), .push)
         XCTAssertEqual(step(age: renewAfter, appActive: true), .renew)
         XCTAssertEqual(step(age: nil, appActive: true), .renew)            // started by an earlier build: unknown age
-        XCTAssertEqual(step(linkUp: false, age: renewAfter, appActive: true), .renew)
+        XCTAssertEqual(step(age: renewAfter, appActive: true), .renew)
         XCTAssertEqual(step(age: 7 * 60 * 60, appActive: false), .push)
         XCTAssertEqual(step(switchOn: false, age: renewAfter, appActive: true), .end)
     }

@@ -124,6 +124,7 @@ struct StrandiOSApp: App {
         let liveActivity = LiveActivityController()
         liveActivity.follow(model, standsAside: { [weak liftActivity] in liftActivity?.isShowing == true })
         _liveActivity = State(initialValue: liveActivity)
+        liftActivity.onBannerEnded = { [weak liveActivity] in liveActivity?.liftBannerChanged() }
         // A gym session keeps ONE banner on the Lock Screen, its own — as the live-HR banner already
         // stands aside for it. A sync started in the foreground mid-session starts no sync banner.
         // Held back only for a gym banner that will actually show: with its switch off, a session leaves the
@@ -134,6 +135,7 @@ struct StrandiOSApp: App {
         // Before any view or publisher exists: the first push to the Lock Screen banner must find the
         // session already running, or it ends the banner iOS kept alive across the restart.
         liftSession.resumeSaved()
+        model.setLiftLiveHR(active: liftSession.isActive)
         // #1538: a strap offload completes while the app is BACKGROUNDED — it stays alive as a
         // bluetooth-central to receive it — and the re-score it triggers took nearly eight minutes on the
         // reporter's install, far longer than that wake survives. The pass is all-or-nothing, so being
@@ -252,7 +254,8 @@ struct StrandiOSApp: App {
                     // The gym banner's own cheap path: no presentation is built here, and a heart rate moves
                     // the banner only when `LiftBannerPushPolicy` says it is worth a push. Everything else
                     // about the session pushes through `pushLiftActivity` below, carrying the current number.
-                    liftActivity.updateHeartRate(model.live.connected ? (model.bpm ?? hr) : nil)
+                    let bpm = LiveHRMonitoringIntent.validBPM(model.bpm) ?? LiveHRMonitoringIntent.validBPM(hr)
+                    liftActivity.updateHeartRate(model.live.connected ? bpm : nil)
                 }
                 // The gym session's own banner follows each change to the session once it has landed —
                 // a stage, typed numbers, a rest's end — and the heart rate above; the controller decides
@@ -440,6 +443,8 @@ struct StrandiOSApp: App {
     /// push — see `LiftLiveActivityController.update`.
     @MainActor
     private func pushLiftActivity(alert: Bool = false) {
+        model.setLiftLiveHR(active: liftSession.isActive)
+        defer { liveActivity.liftBannerChanged() }
         let system = UnitSystem(rawValue: unitSystemRaw) ?? .metric
         guard let p = liftSession.presentation(system: system) else {
             liftActivity.update(state: nil)
@@ -451,7 +456,8 @@ struct StrandiOSApp: App {
                 exercise: p.exercise,
                 status: p.status,
                 detail: p.detail,
-                bpm: model.live.connected ? (model.bpm ?? model.live.heartRate) : nil,
+                bpm: model.live.connected ? (LiveHRMonitoringIntent.validBPM(model.bpm)
+                       ?? LiveHRMonitoringIntent.validBPM(model.live.heartRate)) : nil,
                 next: p.next,
                 stageStartedAt: p.stageStartedAt,
                 restEndsAt: p.restEndsAt),

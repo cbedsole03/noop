@@ -3602,6 +3602,9 @@ struct TodayView: View {
             let v = hrPoints.map(\.value)
             VStack(alignment: .leading, spacing: NoopMetrics.gap) {
                 SectionHeader("Heart Rate", overline: "\(selectedDayOverline)")
+                #if os(iOS)
+                if selectedDayOffset == 0 { ClassicLiveHRMonitoringControl() }
+                #endif
                 ChartCard(
                     title: "Beats per minute",
                     subtitle: selectedDayOffset == 0 ? String(localized: "5-minute average · since midnight") : String(localized: "5-minute average · selected day"),
@@ -3660,6 +3663,9 @@ struct TodayView: View {
             // found rather than why. Mirrors the Android HeartRateTrendCard empty branch.
             VStack(alignment: .leading, spacing: NoopMetrics.gap) {
                 SectionHeader("Heart Rate", overline: "\(selectedDayOverline)")
+                #if os(iOS)
+                if selectedDayOffset == 0 { ClassicLiveHRMonitoringControl() }
+                #endif
                 ChartCard(
                     title: "Beats per minute",
                     subtitle: hrEmptyTitle,
@@ -5994,5 +6000,41 @@ enum RecordingState: Equatable {
         .environmentObject(repo)
         .frame(width: 920, height: 940)
         .preferredColorScheme(.dark)
+}
+#endif
+
+#if os(iOS)
+/// Separate leaf: do not invalidate the whole classic Today on each live HR sample.
+private struct ClassicLiveHRMonitoringControl: View {
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var live: LiveState
+
+    var body: some View {
+        Button { model.toggleManualLiveHR() } label: {
+            HStack {
+                Image(systemName: live.monitoringIntent.manual ? "stop.circle.fill" : "play.circle.fill")
+                VStack(alignment: .leading, spacing: 4) {
+                    if live.monitoringIntent.manual {
+                        Text("Tap to stop manual monitoring")
+                    } else if live.monitoringIntent.workoutActive {
+                        Text("Workout monitoring · tap to keep on after workout")
+                    } else {
+                        Text("Tap to monitor")
+                    }
+                    if live.monitoringIntent.active {
+                        let bpm = live.connected ? (LiveHRMonitoringIntent.validBPM(model.bpm)
+                            ?? LiveHRMonitoringIntent.validBPM(live.heartRate)) : nil
+                        Text(bpm.map { "\($0) bpm" } ?? String(localized: "Waiting for the strap"))
+                            .font(StrandFont.caption)
+                    }
+                }
+                Spacer()
+            }
+            .font(StrandFont.caption)
+            .foregroundStyle(StrandPalette.metricRose)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
 }
 #endif

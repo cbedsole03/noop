@@ -5,7 +5,7 @@ import Combine
 import UIKit
 
 /// Starts, updates, and ends the live-HR Live Activity on the Lock Screen and in the Dynamic Island: the heart rate
-/// while the strap measures it, the dash while it does not. It follows the strap from process start (`follow`).
+/// while explicit manual/workout monitoring is requested, the dash while the strap does not measure it.
 @MainActor
 final class LiveActivityController {
     private var activity: Activity<NOOPActivityAttributes>?
@@ -57,7 +57,8 @@ final class LiveActivityController {
         // nothing, so the banner kept the last number until iOS's stale date drew the dash.
         LiveHRBannerInputs.settled([model.live.$heartRate.map { _ in () }.eraseToAnyPublisher(),
                                     model.live.$connected.map { _ in () }.eraseToAnyPublisher(),
-                                    model.$bpm.map { _ in () }.eraseToAnyPublisher()])
+                                    model.$bpm.map { _ in () }.eraseToAnyPublisher(),
+                                    model.live.$monitoringIntent.map { _ in () }.eraseToAnyPublisher()])
             .sink { [weak self] in self?.refreshBanner() }
             .store(in: &cancellables)
         // The switch is the one way to be rid of the banner, so it acts at once — not at the next heart-rate tick,
@@ -86,21 +87,22 @@ final class LiveActivityController {
         guard let model else { return }
         let connected = model.live.connected
         let day = model.repo.cachedWidgetAnchor()
-        update(bpm: connected ? (model.bpm ?? model.live.heartRate) : nil,
+        let bpm = LiveHRMonitoringIntent.validBPM(model.bpm) ?? LiveHRMonitoringIntent.validBPM(model.live.heartRate)
+        update(bpm: connected ? bpm : nil,
                recovery: day?.recovery.map { Int($0.rounded()) }, connected: connected, standsAside: standsAside(),
                appActive: appActive ?? (UIApplication.shared.applicationState == .active),
                effort: day?.strain.map { Int($0.rounded()) })
     }
 
     /// Drive the activity from the latest live values (`LiveHRBannerLifecycle` decides start / push / end). Starts
-    /// only in the foreground (`appActive`), with the strap CONNECTED (the live link, not the sticky "paired" flag),
-    /// before a heart rate arrives if need be; a running banner shows the dash through a dropped link or a strap
-    /// that is not measuring, and ends only when its switch is off or the Lift Log banner takes the screen
+    /// only in the foreground (`appActive`) when explicit monitoring is requested, even before the strap connects;
+    /// a running banner shows the dash through a dropped link or a strap that is not measuring, and ends when
+    /// monitoring stops, its switch is off or the Lift Log banner takes the screen
     /// (`standsAside`). Pushed when what it shows changes, and often enough to stay fresh (`LiveHRBannerPushPolicy`,
     /// `staleAfter`).
     private func update(bpm: Int?, recovery: Int?, connected: Bool, standsAside: Bool, appActive: Bool,
                         effort: Int?) {
-        guard authInfo.areActivitiesEnabled else { return }
+        guard authInfo.areActivitiesEnabled, !isEnding else { return }
 
         // A banner iOS ended (after about eight hours) or the user swiped away is gone: forget it, so the next time
         // NOOP is on screen it starts one again rather than pushing to nothing. (One NOOP is ending is not gone yet.)
@@ -129,19 +131,20 @@ final class LiveActivityController {
             }
         }
 
-        // The switch (#336) and the gym banner on screen end it; nothing that passes does (`LiveHRBannerLifecycle`).
+        // Explicit monitoring ending, the notification switch, or the gym banner end it.
         let now = Date()
         let switchOn = UnitPrefs.liveActivityEnabled()
         let age = startedAt.map { now.timeIntervalSince($0) }
         let step = LiveHRBannerLifecycle.step(
-            switchOn: switchOn, standsAside: standsAside, linkUp: connected,
+            switchOn: switchOn, monitoringRequested: model?.live.monitoringIntent.active == true,
+            standsAside: standsAside,
             showing: activity != nil, age: age, appActive: appActive)
         switch step {
         case .nothing: return
         case .end:
             guard !isEnding else { return }
             isEnding = true
-            log(switchOn ? "ended: the Lift Log banner takes its place" : "ended: its switch is off")
+            log(!switchOn ? "ended: its switch is off" : (standsAside ? "ended: the Lift Log banner takes its place" : "ended: monitoring stopped"))
             Task { await end() }
             return
         case .start, .push, .renew: break
@@ -266,6 +269,11 @@ final class LiveActivityController {
         shownState = nil
         startedAt = nil
         isEnding = false
+        // The user might have restarted monitoring while the asynchronous end was in flight.
+        if model?.live.monitoringIntent.active == true { refreshBanner() }
     }
+
+    /// Lift Log may start/end without a heart-rate tick. Reconcile immediately when its banner changes.
+    func liftBannerChanged() { refreshBanner() }
 }
 #endif

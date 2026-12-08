@@ -740,6 +740,26 @@ struct LiquidTodayView: View {
 
     private var heartRateSection: some View {
         VStack(spacing: 8) {
+            #if os(iOS)
+            sectionHead("HEART RATE")
+            card {
+                LiquidLiveHR(tint: liquidHeart, fallback: hrValues, fallbackSegments: hrSegments,
+                             animated: dataLoaded)
+            }
+            .background {
+                GeometryReader { geometry in
+                    Color.clear.preference(key: LiquidHeartRateCardFrameKey.self,
+                                           value: geometry.frame(in: .named(Self.daySwipeSpace)))
+                }
+            }
+            NavigationLink(value: TabRoute.fullDayChart) {
+                Label("Full-day heart rate timeline", systemImage: "chart.xyaxis.line")
+                    .font(StrandFont.caption)
+                    .foregroundStyle(liquidHeart)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .buttonStyle(.plain)
+            #else
             sectionHead("HEART RATE", trailing: "Live")
             // #979: the whole-day HR trend (Deep Timeline) still exists but was buried behind Metrics →
             // Show all → Deep Timeline. The whole live HR card remains a one-tap route into it.
@@ -760,6 +780,7 @@ struct LiquidTodayView: View {
                                            value: geometry.frame(in: .named(Self.daySwipeSpace)))
                 }
             }
+            #endif
         }
     }
 
@@ -2480,6 +2501,9 @@ private struct LiquidLiveHR: View {
     var animated: Bool
 
     @EnvironmentObject private var live: LiveState
+    #if os(iOS)
+    @EnvironmentObject private var model: AppModel
+    #endif
     @State private var samples: [Double] = []
     @State private var beat = false
     @State private var scrubX: CGFloat?
@@ -2488,59 +2512,75 @@ private struct LiquidLiveHR: View {
     #endif
     private let maxSamples = 90   // ~1.5 min of 1 Hz live HR, enough to read the shape
 
-    private var isLive: Bool { live.connected && samples.count >= 2 }
+    private var monitoring: Bool {
+        #if os(iOS)
+        return live.monitoringIntent.active
+        #else
+        return true
+        #endif
+    }
+    private var isLive: Bool { monitoring && live.connected && bigBpm != nil && samples.count >= 2 }
     private var series: [Double] { isLive ? samples : fallback }
     /// The big number is the LIVE heart rate only. It used to fall back to the last banked 5-minute average, drawn
     /// exactly like a live reading, so with the strap off the wrist the card went on showing one (a tester's 91). The
     /// day's trace and its labelled min / avg / max still show without a live strap.
     private var bigBpm: Int? {
-        guard let hr = live.heartRate, hr > 0, live.connected else { return nil }
-        return hr
+        guard monitoring, live.connected else { return nil }
+        #if os(iOS)
+        return LiveHRMonitoringIntent.validBPM(model.bpm) ?? LiveHRMonitoringIntent.validBPM(live.heartRate)
+        #else
+        return LiveHRMonitoringIntent.validBPM(live.heartRate)
+        #endif
     }
     private var subtitle: String {
+        #if os(iOS)
+        if bigBpm != nil { return String(localized: "Live · beat by beat") }
+        if !monitoring { return String(localized: "Tap to monitor") }
+        return String(localized: "Waiting for the strap")
+        #else
         if isLive { return String(localized: "Live · beat by beat") }
         if fallback.count >= 2 { return String(localized: "5-minute average · since midnight") }
         return live.connected ? String(localized: "Waiting for the strap") : String(localized: "Strap not connected")
+        #endif
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: NoopMetrics.space2) {
-                HStack(spacing: NoopMetrics.space1) {
-                    Text("BEATS PER MINUTE")
-                        .font(StrandFont.overline)
-                        .tracking(1.6)
-                        .foregroundStyle(StrandPalette.textSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.65)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(tint)
-                        .fixedSize()
-                        .accessibilityHidden(true)
+            #if os(iOS)
+            Button { model.toggleManualLiveHR() } label: {
+                VStack(alignment: .leading, spacing: 8) {
+                    monitoringHeader
+                    Text(subtitle)
+                        .font(StrandFont.caption)
+                        .foregroundStyle(StrandPalette.textTertiary)
+                    if live.monitoringIntent.manual {
+                        Text("Tap to stop manual monitoring")
+                            .font(StrandFont.caption)
+                            .foregroundStyle(tint)
+                    } else if live.monitoringIntent.workoutActive {
+                        Text("Workout monitoring · tap to keep on after workout")
+                            .font(StrandFont.caption)
+                            .foregroundStyle(tint)
+                    }
                 }
-                .layoutPriority(1)
-                Spacer(minLength: NoopMetrics.space2)
-                if isLive {
-                    // Reuses the existing incoming-HR event pulse; no timer or continuous redraw loop.
-                    Image(systemName: "heart.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(tint)
-                        .scaleEffect(beat ? 1.18 : 0.88)
-                        .opacity(beat ? 1 : 0.62)
-                        .animation(.easeOut(duration: 0.28), value: beat)
-                        .accessibilityHidden(true)
-                }
-                if let hr = bigBpm {
-                    (Text("\(hr)").font(StrandFont.rounded(22)).monospacedDigit()
-                        + Text(" bpm").font(StrandFont.caption))
-                        .foregroundStyle(tint)
-                        .contentTransition(.numericText())
-                        .animation(.easeOut(duration: 0.25), value: hr)
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel(live.monitoringIntent.manual ? Text("Stop manual live heart rate") : Text("Start manual live heart rate"))
+            .accessibilityHint(live.monitoringIntent.workoutActive ? Text("Heart rate stays active during a workout") : Text("Controls live heart rate and its Lock Screen display"))
+            #else
+            monitoringHeader
             Text(subtitle)
                 .font(StrandFont.caption)
                 .foregroundStyle(StrandPalette.textTertiary)
+            #endif
+            #if os(iOS)
+            if !isLive && fallback.count >= 2 {
+                Text("5-minute average · since midnight")
+                    .font(StrandFont.caption)
+                    .foregroundStyle(StrandPalette.textTertiary)
+            }
+            #endif
             if series.count >= 2 {
                 ZStack {
                     LiquidHeartRateGrid()
@@ -2576,24 +2616,79 @@ private struct LiquidLiveHR: View {
                     stat(String(localized: "Max"), series.max())
                 }
             } else {
-                Text(live.connected
+                Text(!monitoring ? String(localized: "No heart rate stored for today yet") : (live.connected
                      ? String(localized: "Waiting for a live heartbeat…")
-                     : String(localized: "Connect your strap to see live heart rate"))
+                     : String(localized: "Connect your strap to see live heart rate")))
                     .font(StrandFont.caption)
                     .foregroundStyle(StrandPalette.textTertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 24)
             }
         }
-        .onAppear { if samples.isEmpty, let hr = live.heartRate, hr > 0 { samples = [Double(hr)] } }
-        .onChangeCompat(of: live.heartRate) { hr in
-            // No live heart rate (the strap off the wrist, or gone): drop the trace, so the card stops calling an
-            // old one "Live" and shows today's average under its own label.
-            guard let hr, hr > 0 else { samples.removeAll(); return }
+        .onAppear { if samples.isEmpty, let hr = bigBpm { samples = [Double(hr)] } }
+        .onChangeCompat(of: monitoring) { active in
+            samples.removeAll()
+            if active, let hr = bigBpm { samples = [Double(hr)] }
+        }
+        .onChangeCompat(of: live.connected) { connected in
+            if !connected { samples.removeAll() }
+        }
+        .onChangeCompat(of: bigBpm) { hr in
+            guard monitoring, let hr else { samples.removeAll(); return }
             samples.append(Double(hr))
             if samples.count > maxSamples { samples.removeFirst(samples.count - maxSamples) }
             beat.toggle()
         }
+    }
+
+    private var monitoringHeader: some View {
+            HStack(alignment: .center, spacing: NoopMetrics.space2) {
+                HStack(spacing: NoopMetrics.space1) {
+                    Text("BEATS PER MINUTE")
+                        .font(StrandFont.overline)
+                        .tracking(1.6)
+                        .foregroundStyle(StrandPalette.textSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                    #if os(iOS)
+                    Image(systemName: live.monitoringIntent.manual ? "stop.circle.fill" : "play.circle.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .fixedSize()
+                        .accessibilityHidden(true)
+                    #else
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(tint)
+                        .fixedSize()
+                        .accessibilityHidden(true)
+                    #endif
+                }
+                .layoutPriority(1)
+                Spacer(minLength: NoopMetrics.space2)
+                if isLive {
+                    // Reuses the existing incoming-HR event pulse; no timer or continuous redraw loop.
+                    Image(systemName: "heart.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .scaleEffect(beat ? 1.18 : 0.88)
+                        .opacity(beat ? 1 : 0.62)
+                        .animation(.easeOut(duration: 0.28), value: beat)
+                        .accessibilityHidden(true)
+                }
+                if let hr = bigBpm {
+                    (Text("\(hr)").font(StrandFont.rounded(22)).monospacedDigit()
+                        + Text(" bpm").font(StrandFont.caption))
+                        .foregroundStyle(tint)
+                        .contentTransition(.numericText())
+                        .animation(.easeOut(duration: 0.25), value: hr)
+                } else if monitoring {
+                    Text("– bpm")
+                        .font(StrandFont.caption)
+                        .foregroundStyle(StrandPalette.textTertiary)
+                }
+            }
+        .contentShape(Rectangle())
     }
 
     private func stat(_ label: String, _ v: Double?) -> some View {

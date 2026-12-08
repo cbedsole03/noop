@@ -20,6 +20,7 @@ final class LiftLiveActivityController {
     private var activity: Activity<LiftActivityAttributes>?
     /// A Lift Log banner is on screen — what NOOP's live heart rate banner makes room for (`LiveHRBannerLifecycle`).
     var isShowing: Bool { activity != nil }
+    var onBannerEnded: (() -> Void)?
     /// Writes to NOOP's strap log — only when the banner's situation CHANGES (picked up after a restart,
     /// or waiting for NOOP to be opened), never per push.
     private let log: (String) -> Void
@@ -194,6 +195,7 @@ final class LiftLiveActivityController {
         lastSignature = nil
         lastState = nil
         waitingForForeground = false
+        onBannerEnded?()
     }
 
     /// Still on the Lock Screen and taking updates: not ended by the app or iOS, not swiped away.

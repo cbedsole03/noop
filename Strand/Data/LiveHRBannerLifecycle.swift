@@ -1,5 +1,22 @@
 import Foundation
 
+/// Process-local explicit monitoring requests. A manually tracked workout is restored by AppModel,
+/// but manual monitoring is intentionally off after a process restart. Background collection is
+/// independent of these requests. Keep each reason separate so ending one never stops another.
+struct LiveHRMonitoringIntent: Equatable {
+    var manual = false
+    var workout = false
+    var lift = false
+
+    var active: Bool { manual || workout || lift }
+    var workoutActive: Bool { workout || lift }
+
+    static func validBPM(_ bpm: Int?) -> Int? {
+        guard let bpm, (30...220).contains(bpm) else { return nil }
+        return bpm
+    }
+}
+
 /// What NOOP's Live HR banner does with the latest live values: start, push, end, or nothing.
 ///
 /// WHY THIS EXISTS. iOS lets an app START a Live Activity only while it is on screen; one already running can be
@@ -13,9 +30,9 @@ import Foundation
 /// the wrist, not for a sync, not for having nothing to show while NOOP is on screen. It shows the dash then (iOS
 /// draws it at the banner's stale date even while NOOP is suspended) and the number again by itself; a banner NOOP
 /// ended could come back only once NOOP was opened, which the tester found illogical (24 Sep 2026). It ends only when
-/// its switch is turned off — the one way to be rid of it — or while the Lift Log banner, which carries the heart
-/// rate itself, is on screen. A new one is asked for only in the foreground, with the strap connected, whether or not
-/// a heart rate has arrived yet.
+/// its switch is turned off, explicit monitoring stops, or while the Lift Log banner, which carries the heart
+/// rate itself, is on screen. A new one is asked for only in the foreground when monitoring is requested,
+/// whether or not the strap is connected or a heart rate has arrived yet.
 ///
 /// iOS itself ends a Live Activity about eight hours after it was started. So when NOOP is on screen with a banner
 /// more than `renewAfter` old, it starts a fresh one and then lets the old one go (`renew`): each time NOOP is opened
@@ -31,13 +48,14 @@ enum LiveHRBannerLifecycle {
     static let renewAfter: TimeInterval = 60 * 60
 
     /// `showing`: a banner exists, started `age` ago (nil when NOOP does not know, which counts as old).
-    /// `standsAside`: the Lift Log banner is on screen. `linkUp`: the strap is connected. `appActive`: NOOP is on
+    /// `standsAside`: the Lift Log banner is on screen. `appActive`: NOOP is on
     /// screen, the only time iOS lets it start a banner.
-    static func step(switchOn: Bool, standsAside: Bool, linkUp: Bool, showing: Bool, age: TimeInterval?,
-                     appActive: Bool) -> Step {
-        guard switchOn, !standsAside else { return showing ? .end : .nothing }
+    static func step(switchOn: Bool, monitoringRequested: Bool, standsAside: Bool,
+                     showing: Bool, age: TimeInterval?, appActive: Bool) -> Step {
+        guard switchOn, monitoringRequested, !standsAside else { return showing ? .end : .nothing }
         if showing { return appActive && (age ?? .infinity) >= renewAfter ? .renew : .push }
-        return linkUp && appActive ? .start : .nothing
+        // An explicit request can start while the strap is disconnected. Show a dash until data arrives.
+        return appActive ? .start : .nothing
     }
 
     /// Where a banner iOS lists for NOOP stands, in the terms `removes` needs (ActivityKit's `ActivityState`, which
